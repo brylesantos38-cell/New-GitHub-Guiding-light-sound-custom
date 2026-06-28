@@ -1,0 +1,139 @@
+local Players = game:GetService("Players")
+local Camera = workspace.CurrentCamera
+local TweenService = game:GetService("TweenService")
+
+local Player = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+local DeathName = "DeathBackgroundBlue"
+local Music = PlayerGui:WaitForChild("MainUI"):WaitForChild("Initiator"):WaitForChild("Main_Game"):WaitForChild("Health"):WaitForChild("Music")
+
+_G.DO_RED_GUY = true
+
+-- Biến toàn cục để kiểm soát trạng thái dọn dẹp nhanh
+local currentFlickerImg = nil
+local isDeathActive = false
+
+-- Hàm tải nhạc từ URL và lưu thành tệp .mp3
+local function GitAud(url, filename)
+    local success, result = pcall(function()
+        return game:HttpGet(url)
+    end)
+    if success and result then
+        writefile(filename..".mp3", result)
+    end
+    return (getcustomasset or getsynasset)(filename..".mp3")
+end
+
+-- Hàm phát âm thanh tùy chỉnh và tự hủy khi kết thúc
+local function PlayCustomSound(url, vol, filename)
+    local sound = Instance.new("Sound")
+    sound.Name = filename
+    sound.SoundId = GitAud(url, filename)
+    sound.Volume = vol or 1
+    
+    -- Cải thiện chất lượng: Đảm bảo âm thanh sắc nét, không bị nén méo tiếng bởi không gian 3D
+    sound.PlayOnRemove = false
+    sound.RollOffMode = Enum.RollOffMode.Linear
+    
+    sound.Parent = Music
+    sound:Play()
+    
+    sound.Ended:Connect(function()
+        sound:Destroy()
+    end)
+    return sound
+end
+
+-- Hàm dọn dẹp sạch sẽ toàn bộ âm thanh và hình ảnh tùy chỉnh ngay lập tức
+local function StopEverything()
+    isDeathActive = false
+    
+    -- Xóa hình ảnh nhấp nháy ngay lập tức nếu đang tồn tại
+    if currentFlickerImg then
+        currentFlickerImg:Destroy()
+        currentFlickerImg = nil
+    end
+    
+    -- Dừng và xóa toàn bộ âm thanh do script tạo ra trong thư mục Music
+    for _, v in pairs(Music:GetChildren()) do 
+        if v:IsA("Sound") and (v.Name == "DeathStart" or v.Name == "MainGuidingLight") then 
+            v:Stop()
+            v:Destroy() 
+        end 
+    end
+end
+
+-- Hiển thị ImageLabel nhấp nháy liên tục (Flicker) kết hợp Fade-in
+local function ShowFlickerImage()
+    if not isDeathActive then return end
+    
+    local img = Instance.new("ImageLabel")
+    img.Size = UDim2.new(1, 0, 1, 0)
+    img.Position = UDim2.new(0, 0, 0, 0)
+    img.BackgroundTransparency = 1
+    img.ImageTransparency = 1 
+    img.ZIndex = 10
+    img.Parent = PlayerGui
+    
+    currentFlickerImg = img
+
+    local ids = {"rbxassetid://94547864377343", "rbxassetid://236542974"}
+    local running = true
+
+    task.spawn(function()
+        local i = 1
+        while running and isDeathActive do
+            if not img or not img.Parent then break end
+            img.Image = ids[i]
+            i = i % #ids + 1
+            task.wait(0.01)
+        end
+    end)
+
+    local tween = TweenService:Create(img, TweenInfo.new(1), {ImageTransparency = 0})
+    tween:Play()
+    
+    task.wait(4)
+    running = false
+    if currentFlickerImg == img then
+        currentFlickerImg = nil
+        img:Destroy()
+    end
+end
+
+-- 1. Lắng nghe sự kiện khi màn hình DeathBackgroundBlue xuất hiện
+Camera.ChildAdded:Connect(function(c)
+    if c.Name ~= DeathName or not _G.DO_RED_GUY then return end
+
+    isDeathActive = true
+
+    -- Dọn dẹp âm thanh cũ hệ thống (nếu có)
+    for _, v in pairs(Music:GetChildren()) do 
+        if v:IsA("Sound") then 
+            v:Stop()
+            v:Destroy() 
+        end 
+    end
+
+    -- Phát âm thanh mở đầu khi bắt đầu chết (Death Start)
+    local startSound = PlayCustomSound("https://github.com/brylesantos38-cell/Fragmented-sounds-guiding-light/blob/main/FRAGMENTED_%20DEATH%20SOUND%20START.mp3?raw=true", 1, "DeathStart")
+
+    -- Đồng bộ thời gian dạo đầu 2 giây
+    task.wait(2)
+    
+    -- Kiểm tra lại nếu người chơi đã bỏ qua trong 2 giây dạo đầu này thì không chạy nhạc chính
+    if not isDeathActive then return end
+
+    -- Phát bài nhạc nền chính Guiding Light Custom Sound kế tiếp
+    PlayCustomSound("https://github.com/brylesantos38-cell/Fragmented-sounds-guiding-light/blob/main/Fragmented%20Death%20Message%20music.mp3?raw=true", 1, "MainGuidingLight")
+
+    -- Kích hoạt hiệu ứng nhấp nháy hình ảnh
+    task.spawn(ShowFlickerImage)
+end)
+
+-- 2. Lắng nghe sự kiện khi thông báo tử vong bị xóa bỏ (Bỏ qua/Done)
+Camera.ChildRemoved:Connect(function(c)
+    if c.Name == DeathName then
+        StopEverything()
+    end
+end)
